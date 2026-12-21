@@ -1,6 +1,9 @@
 """Tests for resilience utilities (retry logic and circuit breaker)."""
 
+import asyncio
+
 import pytest
+import pybreaker
 import aiohttp
 
 from src.utils.resilience import (
@@ -129,6 +132,38 @@ class TestCircuitBreaker:
         
         # Function was not called during the 4th attempt
         assert call_count == call_count_before
+
+    @pytest.mark.asyncio
+    async def test_reset_allows_only_one_recovery_probe(self):
+        breaker = create_circuit_breaker(fail_max=1, timeout_duration=60)
+        probe_started = asyncio.Event()
+        release_probe = asyncio.Event()
+
+        async def fail():
+            raise aiohttp.ClientError("fake backend unavailable")
+
+        async def probe():
+            probe_started.set()
+            await release_probe.wait()
+            return "fake backend healthy"
+
+        with pytest.raises(aiohttp.ClientError):
+            await call_with_circuit_breaker_async(breaker, fail)
+        with pytest.raises(pybreaker.CircuitBreakerError):
+            await call_with_circuit_breaker_async(breaker, probe)
+        assert not probe_started.is_set()
+
+        breaker.reset_timeout = 0
+        task = asyncio.create_task(call_with_circuit_breaker_async(breaker, probe))
+        try:
+            await asyncio.wait_for(probe_started.wait(), timeout=1)
+            with pytest.raises(pybreaker.CircuitBreakerError, match="probe in progress"):
+                await call_with_circuit_breaker_async(breaker, fail)
+        finally:
+            release_probe.set()
+            assert await asyncio.wait_for(task, timeout=1) == "fake backend healthy"
+        assert breaker.current_state == "closed"
+        assert breaker.fail_counter == 0
 
     @pytest.mark.asyncio
     async def test_circuit_breaker_closes_on_success(self):
