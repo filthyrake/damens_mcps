@@ -126,7 +126,7 @@ class TestCallToolSynchronization:
             result = await server._call_tool("get_system_info", {})
             
             # Should return error when client is not initialized
-            assert result.isError is True
+            assert result.is_error is True
             assert "not initialized" in result.content[0].text.lower()
 
 
