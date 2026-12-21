@@ -14,8 +14,10 @@ class TestJWTAuthManagerMethods:
     """Test JWTAuthManager methods are properly accessible."""
     
     @pytest.fixture
-    def auth_manager(self):
+    def auth_manager(self, monkeypatch):
         """Create a JWTAuthManager instance for testing."""
+        monkeypatch.setenv("ADMIN_USERNAME", "admin")
+        monkeypatch.setenv("ADMIN_PASSWORD", "test-only-admin-password")
         return JWTAuthManager(secret_key="test-secret-key-12345")
     
     def test_create_user_method_exists(self, auth_manager):
