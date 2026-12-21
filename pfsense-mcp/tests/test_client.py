@@ -1,41 +1,71 @@
 """Unit tests for pfSense MCP Server client."""
 
+import json
+from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import urlsplit
+
+import aiohttp
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+
+from src.exceptions import PfSenseConnectionError
+from src.pfsense_client import HTTPPfSenseClient
 
 
 class TestPfSenseClientMock:
-    """Test cases for the PfSenseClient with mocks."""
-    
-    @patch('src.pfsense_client.requests.get')
-    def test_client_get_system_info(self, mock_get, mock_pfsense_client):
-        """Test getting system information."""
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"version": "2.7.0"}
-        
-        result = mock_pfsense_client.get_system_info()
-        assert "version" in result
-    
-    @patch('src.pfsense_client.requests.get')
-    def test_client_get_interfaces(self, mock_get, mock_pfsense_client):
-        """Test getting network interfaces."""
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = [{"name": "wan"}]
-        
-        result = mock_pfsense_client.get_interfaces()
-        assert isinstance(result, list)
-    
-    @patch('src.pfsense_client.requests.get')
-    def test_client_connection_error(self, mock_get, mock_pfsense_client):
-        """Test handling connection errors."""
-        import requests
-        mock_get.side_effect = requests.ConnectionError("Connection refused")
-        
-        # The mock client won't actually raise, but we can test the pattern
-        mock_pfsense_client.test_connection.side_effect = Exception("Connection failed")
-        
-        with pytest.raises(Exception):
-            mock_pfsense_client.test_connection()
+    """Exercise the real async client against a fake HTTP session."""
+
+    @pytest.fixture
+    def client(self, mock_pfsense_config):
+        config = {
+            **mock_pfsense_config,
+            "host": "192.0.2.1",
+            "ssl_verify": "true",
+            "retry_max_attempts": 1,
+        }
+        client = HTTPPfSenseClient(config)
+        client.session = MagicMock(spec=aiohttp.ClientSession)
+        return client
+
+    @staticmethod
+    def respond(client, *payloads):
+        calls = []
+        for payload in payloads:
+            response = MagicMock(status=200)
+            response.text = AsyncMock(return_value=json.dumps(payload))
+            context = MagicMock()
+            context.__aenter__ = AsyncMock(return_value=response)
+            context.__aexit__ = AsyncMock(return_value=False)
+            calls.append(context)
+        client.session.request.side_effect = calls
+
+    @pytest.mark.asyncio
+    async def test_client_get_system_info(self, client):
+        self.respond(client, {"data": {"version": "2.7.0"}}, {"data": {"ready": True}})
+        result = await client.get_system_info()
+        assert result["version"] == "2.7.0"
+        assert result["status"] == {"ready": True}
+        assert [urlsplit(call.kwargs["url"]).path for call in
+                client.session.request.call_args_list] == [
+            "/api/v2/system/version", "/api/v2/status/system",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_client_get_interfaces(self, client):
+        self.respond(client, {"data": [{"name": "wan"}]}, {"data": [{"up": True}]})
+        result = await client.get_interfaces()
+        assert result["interfaces"] == [{"name": "wan"}]
+        assert result["status"] == [{"up": True}]
+        assert [urlsplit(call.kwargs["url"]).path for call in
+                client.session.request.call_args_list] == [
+            "/api/v2/interfaces", "/api/v2/status/interfaces",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_client_connection_error(self, client):
+        client.session.request.side_effect = aiohttp.ClientConnectionError("Connection refused")
+        with pytest.raises(PfSenseConnectionError, match="Connection refused"):
+            await client.get_system_info()
+        client.session.request.assert_called_once()
 
 
 class TestFirewallRuleValidation:
