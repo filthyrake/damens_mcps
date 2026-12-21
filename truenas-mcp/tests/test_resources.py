@@ -1,7 +1,49 @@
 """Unit tests for TrueNAS MCP Server resource methods."""
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, create_autospec
+
+from src.truenas_client import TrueNASClient
+
+
+@pytest.fixture
+def mock_client():
+    return create_autospec(TrueNASClient, instance=True, spec_set=True)
+
+
+@pytest.fixture
+def mock_truenas_api_responses():
+    return {
+        "pools": [{"name": "tank"}, {"name": "backup"}],
+        "datasets": [{"name": "tank/media"}, {"name": "tank/backups"}],
+        "interfaces": [
+            {"name": "em0", "state": {"link_state": "LINK_STATE_UP"}},
+            {"name": "em1", "state": {"link_state": "LINK_STATE_DOWN"}},
+        ],
+        "services": [
+            {"service": "ssh", "state": "RUNNING"},
+            {"service": "nfs", "state": "STOPPED"},
+        ],
+    }
+
+
+@pytest.fixture
+def sample_pool_config():
+    return {"name": "test-pool", "disks": ["test-disk0", "test-disk1"], "raid_type": "mirror"}
+
+
+@pytest.fixture
+def sample_dataset_config():
+    return {"name": "test-dataset", "pool": "test-pool", "type": "FILESYSTEM"}
+
+
+async def call_resource(resource, name, arguments=None):
+    result = await resource.handle_tool(SimpleNamespace(name=name, arguments=arguments or {}))
+    assert result.is_error is False, result.content
+    assert len(result.content) == 1
+    assert result.content[0].type == "text"
+    return result.content[0].text
 
 
 class TestStorageResource:
@@ -15,10 +57,9 @@ class TestStorageResource:
         mock_client.get_pools = AsyncMock(return_value=mock_truenas_api_responses["pools"])
         resource = StorageResource(mock_client)
         
-        result = await resource.get_pools()
-        assert isinstance(result, list)
-        assert len(result) == 2
-        assert result[0]["name"] == "tank"
+        result = await call_resource(resource, "truenas_storage_get_pools")
+        assert result == "[0]:\n  name: tank\n[1]:\n  name: backup"
+        mock_client.get_pools.assert_awaited_once_with()
     
     @pytest.mark.asyncio
     async def test_get_datasets(self, mock_client, mock_truenas_api_responses):
@@ -28,9 +69,9 @@ class TestStorageResource:
         mock_client.get_datasets = AsyncMock(return_value=mock_truenas_api_responses["datasets"])
         resource = StorageResource(mock_client)
         
-        result = await resource.get_datasets()
-        assert isinstance(result, list)
-        assert len(result) == 2
+        result = await call_resource(resource, "truenas_storage_get_datasets", {"pool_id": "tank"})
+        assert result == "[0]:\n  name: tank/media\n[1]:\n  name: tank/backups"
+        mock_client.get_datasets.assert_awaited_once_with("tank")
     
     @pytest.mark.asyncio
     async def test_create_pool(self, mock_client, sample_pool_config):
@@ -40,8 +81,9 @@ class TestStorageResource:
         mock_client.create_pool = AsyncMock(return_value={"status": "success"})
         resource = StorageResource(mock_client)
         
-        result = await resource.create_pool(sample_pool_config)
-        assert result["status"] == "success"
+        result = await call_resource(resource, "truenas_storage_create_pool", sample_pool_config)
+        assert result == "status: success"
+        mock_client.create_pool.assert_awaited_once_with(sample_pool_config)
 
 
 class TestNetworkResource:
@@ -55,10 +97,9 @@ class TestNetworkResource:
         mock_client.get_interfaces = AsyncMock(return_value=mock_truenas_api_responses["interfaces"])
         resource = NetworkResource(mock_client)
         
-        result = await resource.get_interfaces()
-        assert isinstance(result, list)
-        assert len(result) == 2
-        assert result[0]["name"] == "em0"
+        result = await call_resource(resource, "truenas_network_get_interfaces")
+        assert [line.strip() for line in result.splitlines() if "name:" in line] == ["name: em0", "name: em1"]
+        mock_client.get_interfaces.assert_awaited_once_with()
     
     @pytest.mark.asyncio
     async def test_interface_state(self, mock_client, mock_truenas_api_responses):
@@ -68,9 +109,12 @@ class TestNetworkResource:
         mock_client.get_interfaces = AsyncMock(return_value=mock_truenas_api_responses["interfaces"])
         resource = NetworkResource(mock_client)
         
-        interfaces = await resource.get_interfaces()
-        assert interfaces[0]["state"]["link_state"] == "LINK_STATE_UP"
-        assert interfaces[1]["state"]["link_state"] == "LINK_STATE_DOWN"
+        interfaces = await call_resource(resource, "truenas_network_get_interfaces")
+        assert interfaces == (
+            "[0]:\n  name: em0\n  state:\n    link_state: LINK_STATE_UP\n"
+            "[1]:\n  name: em1\n  state:\n    link_state: LINK_STATE_DOWN"
+        )
+        mock_client.get_interfaces.assert_awaited_once_with()
 
 
 class TestServicesResource:
@@ -84,10 +128,9 @@ class TestServicesResource:
         mock_client.get_services = AsyncMock(return_value=mock_truenas_api_responses["services"])
         resource = ServicesResource(mock_client)
         
-        result = await resource.get_services()
-        assert isinstance(result, list)
-        assert len(result) == 2
-        assert result[0]["service"] == "ssh"
+        result = await call_resource(resource, "truenas_services_get_all")
+        assert [line.strip() for line in result.splitlines() if "service:" in line] == ["service: ssh", "service: nfs"]
+        mock_client.get_services.assert_awaited_once_with()
     
     @pytest.mark.asyncio
     async def test_service_state(self, mock_client, mock_truenas_api_responses):
@@ -97,12 +140,9 @@ class TestServicesResource:
         mock_client.get_services = AsyncMock(return_value=mock_truenas_api_responses["services"])
         resource = ServicesResource(mock_client)
         
-        services = await resource.get_services()
-        ssh_service = next(s for s in services if s["service"] == "ssh")
-        assert ssh_service["state"] == "RUNNING"
-        
-        nfs_service = next(s for s in services if s["service"] == "nfs")
-        assert nfs_service["state"] == "STOPPED"
+        services = await call_resource(resource, "truenas_services_get_all")
+        assert services == "[0]:\n  service: ssh\n  state: RUNNING\n[1]:\n  service: nfs\n  state: STOPPED"
+        mock_client.get_services.assert_awaited_once_with()
     
     @pytest.mark.asyncio
     async def test_start_service(self, mock_client):
@@ -112,8 +152,9 @@ class TestServicesResource:
         mock_client.start_service = AsyncMock(return_value={"status": "started"})
         resource = ServicesResource(mock_client)
         
-        result = await resource.start_service("nfs")
-        assert result["status"] == "started"
+        result = await call_resource(resource, "truenas_services_start_service", {"service_id": "nfs"})
+        assert result == "status: started"
+        mock_client.start_service.assert_awaited_once_with("nfs")
     
     @pytest.mark.asyncio
     async def test_stop_service(self, mock_client):
@@ -123,8 +164,9 @@ class TestServicesResource:
         mock_client.stop_service = AsyncMock(return_value={"status": "stopped"})
         resource = ServicesResource(mock_client)
         
-        result = await resource.stop_service("ssh")
-        assert result["status"] == "stopped"
+        result = await call_resource(resource, "truenas_services_stop_service", {"service_id": "ssh"})
+        assert result == "status: stopped"
+        mock_client.stop_service.assert_awaited_once_with("ssh")
 
 
 class TestSystemResource:
@@ -141,9 +183,9 @@ class TestSystemResource:
         })
         resource = SystemResource(mock_client)
         
-        result = await resource.get_system_info()
-        assert result["hostname"] == "truenas-test"
-        assert "version" in result
+        result = await call_resource(resource, "truenas_system_get_info")
+        assert result == "hostname: truenas-test\nversion: TrueNAS-SCALE-22.12.0"
+        mock_client.get_system_info.assert_awaited_once_with()
     
     @pytest.mark.asyncio
     async def test_get_version(self, mock_client):
@@ -153,8 +195,9 @@ class TestSystemResource:
         mock_client.get_version = AsyncMock(return_value="TrueNAS-SCALE-22.12.0")
         resource = SystemResource(mock_client)
         
-        result = await resource.get_version()
-        assert "TrueNAS" in result
+        result = await call_resource(resource, "truenas_system_get_version")
+        assert result == "TrueNAS-SCALE-22.12.0"
+        mock_client.get_version.assert_awaited_once_with()
 
 
 class TestUsersResource:
@@ -171,10 +214,9 @@ class TestUsersResource:
         ])
         resource = UsersResource(mock_client)
         
-        result = await resource.get_users()
-        assert isinstance(result, list)
-        assert len(result) == 2
-        assert result[0]["username"] == "root"
+        result = await call_resource(resource, "truenas_users_get_all")
+        assert result == "[0]:\n  username: root\n  uid: 0\n[1]:\n  username: testuser\n  uid: 1001"
+        mock_client.get_users.assert_awaited_once_with()
     
     @pytest.mark.asyncio
     async def test_create_user(self, mock_client):
@@ -184,15 +226,15 @@ class TestUsersResource:
         user_config = {
             "username": "newuser",
             "full_name": "New User",
-            "password": "securepassword",
-            "uid": 1002
+            "password": "test-only-not-a-device-password"
         }
         
         mock_client.create_user = AsyncMock(return_value={"id": 1002})
         resource = UsersResource(mock_client)
         
-        result = await resource.create_user(user_config)
-        assert result["id"] == 1002
+        result = await call_resource(resource, "truenas_users_create_user", user_config)
+        assert result == "id: 1002"
+        mock_client.create_user.assert_awaited_once_with(user_config)
 
 
 class TestValidation:

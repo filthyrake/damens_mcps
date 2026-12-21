@@ -49,7 +49,7 @@ class TestDeletePoolConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "confirmation" in result.content[0].text.lower()
         assert "confirm" in result.content[0].text.lower()
     
@@ -60,7 +60,7 @@ class TestDeletePoolConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "confirmation" in result.content[0].text.lower()
     
     @pytest.mark.asyncio
@@ -72,7 +72,7 @@ class TestDeletePoolConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "not found" in result.content[0].text.lower()
     
     @pytest.mark.asyncio
@@ -85,7 +85,7 @@ class TestDeletePoolConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert not result.isError
+        assert not result.is_error
         mock_client.get_pool.assert_called_once_with("test-pool")
         mock_client.delete_pool.assert_called_once_with("test-pool")
 
@@ -100,7 +100,7 @@ class TestDeleteDatasetConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "confirmation" in result.content[0].text.lower()
     
     @pytest.mark.asyncio
@@ -112,7 +112,7 @@ class TestDeleteDatasetConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert not result.isError
+        assert not result.is_error
         mock_client.delete_dataset.assert_called_once_with("pool/dataset")
 
 
@@ -126,7 +126,7 @@ class TestDeleteSnapshotConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "confirmation" in result.content[0].text.lower()
     
     @pytest.mark.asyncio
@@ -138,7 +138,7 @@ class TestDeleteSnapshotConfirmation:
         
         result = await storage_resource.handle_tool(request)
         
-        assert not result.isError
+        assert not result.is_error
         mock_client.delete_snapshot.assert_called_once_with("pool/dataset@snap1")
 
 
@@ -152,7 +152,7 @@ class TestRebootSystemConfirmation:
         
         result = await system_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "confirmation" in result.content[0].text.lower()
     
     @pytest.mark.asyncio
@@ -164,7 +164,7 @@ class TestRebootSystemConfirmation:
         
         result = await system_resource.handle_tool(request)
         
-        assert not result.isError
+        assert not result.is_error
         mock_client.reboot_system.assert_called_once_with(0)
     
     @pytest.mark.asyncio
@@ -176,7 +176,7 @@ class TestRebootSystemConfirmation:
         
         result = await system_resource.handle_tool(request)
         
-        assert not result.isError
+        assert not result.is_error
         mock_client.reboot_system.assert_called_once_with(60)
 
 
@@ -190,7 +190,7 @@ class TestShutdownSystemConfirmation:
         
         result = await system_resource.handle_tool(request)
         
-        assert result.isError is True
+        assert result.is_error is True
         assert "confirmation" in result.content[0].text.lower()
     
     @pytest.mark.asyncio
@@ -202,7 +202,7 @@ class TestShutdownSystemConfirmation:
         
         result = await system_resource.handle_tool(request)
         
-        assert not result.isError
+        assert not result.is_error
         mock_client.shutdown_system.assert_called_once_with(0)
 
 
