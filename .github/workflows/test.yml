@@ -118,7 +118,7 @@ jobs:
       run: |
         cd proxmox-mcp
         pip install -r requirements.txt
-        pip install pytest pytest-cov pytest-asyncio pytest-mock
+        pip install pytest pytest-cov pytest-asyncio pytest-mock responses==0.26.3
     
     - name: Run unit tests
       run: |
