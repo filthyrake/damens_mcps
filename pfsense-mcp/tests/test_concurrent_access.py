@@ -75,7 +75,7 @@ class TestConcurrentAccess:
         results = await asyncio.gather(*tasks)
         
         # All calls should succeed
-        failed_results = [(i, r) for i, r in enumerate(results) if r.isError]
+        failed_results = [(i, r) for i, r in enumerate(results) if r.is_error]
         assert not failed_results, \
             f"Expected all tool calls to succeed, but {len(failed_results)} failed: " + \
             ", ".join([f"task {i}: {r.content[0].text if r.content and len(r.content) > 0 else 'unknown error'}" 
