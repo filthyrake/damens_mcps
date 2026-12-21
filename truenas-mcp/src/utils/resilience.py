@@ -187,6 +187,16 @@ def _normalize_exception_types(exceptions):
     return exceptions
 
 
+class _CircuitStateLogger(pybreaker.CircuitBreakerListener):
+    def state_change(self, breaker, old_state, new_state):
+        logger.info(
+            "Circuit breaker %r changed from %s to %s",
+            breaker.name,
+            old_state.name,
+            new_state.name,
+        )
+
+
 def create_circuit_breaker(
     fail_max: int = DEFAULT_CIRCUIT_BREAKER_FAILURES,
     timeout_duration: int = DEFAULT_CIRCUIT_BREAKER_TIMEOUT,
@@ -209,32 +219,15 @@ def create_circuit_breaker(
         # Don't count validation errors as circuit breaker failures
         exclude = (ValueError, TypeError)
     
-    # Create listeners for logging
-    def on_open(breaker: pybreaker.CircuitBreaker, *args, **kwargs):
-        """Called when circuit opens."""
-        logger.warning(f"Circuit breaker '{breaker.name}' opened after {breaker.fail_counter} failures")
-    
-    def on_close(breaker: pybreaker.CircuitBreaker, *args, **kwargs):
-        """Called when circuit closes."""
-        logger.info(f"Circuit breaker '{breaker.name}' closed")
-    
-    def on_half_open(breaker: pybreaker.CircuitBreaker, *args, **kwargs):
-        """Called when circuit moves to half-open state."""
-        logger.info(f"Circuit breaker '{breaker.name}' half-open, testing connection")
-    
-    breaker = pybreaker.CircuitBreaker(
+    return pybreaker.CircuitBreaker(
         fail_max=fail_max,
         reset_timeout=timeout_duration,
         exclude=exclude,
-        name=name or "default"
+        name=name or "default",
+        listeners=[_CircuitStateLogger()],
+        # Keep the triggering request's error; later calls see the open circuit.
+        throw_new_error_on_trip=False,
     )
-    
-    # Add listeners
-    breaker.add_listener(on_open)
-    breaker.add_listener(on_close)
-    breaker.add_listener(on_half_open)
-    
-    return breaker
 
 
 async def call_with_circuit_breaker_async(
@@ -243,55 +236,13 @@ async def call_with_circuit_breaker_async(
     *args,
     **kwargs
 ) -> Any:
-    """
-    Call an async function with circuit breaker protection.
-    
-    This is a public wrapper since pybreaker's call_async has compatibility issues.
-    Use this function to manually apply circuit breaker protection to async functions.
-    
-    Args:
-        breaker: CircuitBreaker instance
-        func: Async function to call
-        *args: Positional arguments to pass to func
-        **kwargs: Keyword arguments to pass to func
-        
-    Returns:
-        Result from the async function
-        
-    Raises:
-        CircuitBreakerError: If circuit is open
-        Exception: Any exception raised by func
-    """
-    if breaker.current_state == 'open':
-        # Circuit is open, raise error immediately
-        raise pybreaker.CircuitBreakerError(breaker)
-    
-    try:
-        result = await func(*args, **kwargs)
-        # Success - notify the breaker (it will close if in half-open state)
-        # NOTE: Direct access to _lock and _state is required due to pybreaker's
-        # incomplete async support. The call_async method has compatibility issues
-        # with modern asyncio. Tested with pybreaker>=1.0.0,<2.0.0.
-        try:
-            with breaker._lock:
-                breaker._state.on_success()
-        except AttributeError as attr_err:
-            logger.warning(f"pybreaker internal API changed: {attr_err}. Circuit breaker state update failed.")
-        return result
-    except Exception as e:
-        # Check if exception should be excluded
-        excluded = _normalize_exception_types(breaker._excluded_exceptions)
-        if excluded and isinstance(e, excluded):
-            raise
-        # Failure - notify the breaker
-        # NOTE: Direct access to _lock and _state is required due to pybreaker's
-        # incomplete async support. Tested with pybreaker>=1.0.0,<2.0.0.
-        try:
-            with breaker._lock:
-                breaker._state.on_failure(e)
-        except AttributeError as attr_err:
-            logger.warning(f"pybreaker internal API changed: {attr_err}. Circuit breaker state update failed.")
-        raise
+    """Wrap a coroutine in the public breaker context without blocking the loop."""
+    # An open circuit admits one probe after its reset period. A second
+    # coroutine must not begin while that half-open probe is still pending.
+    if breaker.current_state == pybreaker.STATE_HALF_OPEN:
+        raise pybreaker.CircuitBreakerError("Circuit breaker recovery probe in progress")
+    with breaker.calling():
+        return await func(*args, **kwargs)
 
 
 def retry_with_circuit_breaker(

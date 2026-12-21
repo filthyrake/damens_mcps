@@ -13,12 +13,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 from auth import AuthManager
 
 
+@pytest.fixture(autouse=True)
+def token_base(monkeypatch, tmp_path):
+    """Use a test-local allowed root without bypassing path validation."""
+    monkeypatch.setattr(sys.modules[AuthManager.__module__], "DEFAULT_TOKEN_DIR", str(tmp_path))
+    return tmp_path
+
+
 class TestAuthManagerTokenFile:
     """Test AuthManager token file security and permissions."""
     
-    def test_token_file_permissions(self):
+    def test_token_file_permissions(self, token_base):
         """Test that token file is created with secure permissions (0o600)."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=token_base) as tmpdir:
             token_file = os.path.join(tmpdir, "test_token")
             
             config = {
@@ -45,9 +52,9 @@ class TestAuthManagerTokenFile:
                 content = f.read()
             assert content == test_token, "Token file content should match"
     
-    def test_token_file_permissions_on_update(self):
+    def test_token_file_permissions_on_update(self, token_base):
         """Test that token file maintains secure permissions when updated."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=token_base) as tmpdir:
             token_file = os.path.join(tmpdir, "test_token")
             
             config = {
@@ -78,9 +85,9 @@ class TestAuthManagerTokenFile:
                 content = f.read()
             assert content == "updated-token", "Token file content should be updated"
     
-    def test_token_file_no_race_condition(self):
+    def test_token_file_no_race_condition(self, token_base):
         """Test that token file is never created with insecure permissions."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=token_base) as tmpdir:
             token_file = os.path.join(tmpdir, "test_token")
             
             config = {
@@ -103,9 +110,9 @@ class TestAuthManagerTokenFile:
             assert file_mode & 0o077 == 0, f"Token file should not be readable by group or others, got {oct(file_mode)}"
             assert file_mode & 0o600 == 0o600, f"Token file should be readable/writable by owner, got {oct(file_mode)}"
     
-    def test_token_file_in_subdirectory(self):
+    def test_token_file_in_subdirectory(self, token_base):
         """Test that token file in subdirectory has secure permissions."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=token_base) as tmpdir:
             # Create a subdirectory path
             token_file = os.path.join(tmpdir, "subdir", "tokens", "test_token")
             

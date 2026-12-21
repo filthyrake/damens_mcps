@@ -16,6 +16,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from config import Settings
 
+# Synthetic fixture only; meets the unchanged minimum diversity requirement.
+TEST_SECRET = "Test-only-0123456789-AaBbCcDdEeFfGgHh"
+
 
 class TestSSLWarnings:
     """Test SSL verification warnings."""
@@ -26,9 +29,9 @@ class TestSSLWarnings:
         with patch.dict(os.environ, {
             'TRUENAS_HOST': 'test.example.com',
             'TRUENAS_API_KEY': 'test-key',
-            'SECRET_KEY': 'a' * 32,  # Minimum 32 characters
+            'SECRET_KEY': TEST_SECRET,  # Minimum 32 characters
         }):
-            settings = Settings()
+            settings = Settings(_env_file=None)
             assert settings.truenas_verify_ssl is True, "SSL verification should be enabled by default"
     
     def test_ssl_disabled_explicit(self):
@@ -36,10 +39,10 @@ class TestSSLWarnings:
         with patch.dict(os.environ, {
             'TRUENAS_HOST': 'test.example.com',
             'TRUENAS_API_KEY': 'test-key',
-            'SECRET_KEY': 'a' * 32,
+            'SECRET_KEY': TEST_SECRET,
             'TRUENAS_VERIFY_SSL': 'false'
         }):
-            settings = Settings()
+            settings = Settings(_env_file=None)
             assert settings.truenas_verify_ssl is False, "SSL verification should respect explicit false setting"
     
     def test_ssl_enabled_explicit(self):
@@ -47,10 +50,10 @@ class TestSSLWarnings:
         with patch.dict(os.environ, {
             'TRUENAS_HOST': 'test.example.com',
             'TRUENAS_API_KEY': 'test-key',
-            'SECRET_KEY': 'a' * 32,
+            'SECRET_KEY': TEST_SECRET,
             'TRUENAS_VERIFY_SSL': 'true'
         }):
-            settings = Settings()
+            settings = Settings(_env_file=None)
             assert settings.truenas_verify_ssl is True, "SSL verification should respect explicit true setting"
     
     def test_ssl_warning_displayed_when_disabled(self):
@@ -61,10 +64,10 @@ class TestSSLWarnings:
         with patch.dict(os.environ, {
             'TRUENAS_HOST': 'test.example.com',
             'TRUENAS_API_KEY': 'test-key',
-            'SECRET_KEY': 'a' * 32,
+            'SECRET_KEY': TEST_SECRET,
             'TRUENAS_VERIFY_SSL': 'false'
         }):
-            settings = Settings()
+            settings = Settings(_env_file=None)
             
             # Verify the condition that should trigger warning
             assert not settings.truenas_verify_ssl, "Settings should have SSL disabled for warning test"
@@ -77,10 +80,10 @@ class TestSSLWarnings:
         with patch.dict(os.environ, {
             'TRUENAS_HOST': 'test.example.com',
             'TRUENAS_API_KEY': 'test-key',
-            'SECRET_KEY': 'a' * 32,
+            'SECRET_KEY': TEST_SECRET,
             'TRUENAS_VERIFY_SSL': 'true'
         }):
-            settings = Settings()
+            settings = Settings(_env_file=None)
             
             # Verify the setting is correctly stored and accessible
             assert hasattr(settings, 'truenas_verify_ssl')
@@ -99,10 +102,10 @@ class TestSSLConfigurationValidation:
             with patch.dict(os.environ, {
                 'TRUENAS_HOST': 'test.example.com',
                 'TRUENAS_API_KEY': 'test-key',
-                'SECRET_KEY': 'a' * 32,
+                'SECRET_KEY': TEST_SECRET,
                 'TRUENAS_VERIFY_SSL': value
             }):
-                settings = Settings()
+                settings = Settings(_env_file=None)
                 assert settings.truenas_verify_ssl is True, f"SSL verification should be True for value: {value}"
     
     def test_ssl_verify_accepts_various_false_values(self):
@@ -113,10 +116,10 @@ class TestSSLConfigurationValidation:
             with patch.dict(os.environ, {
                 'TRUENAS_HOST': 'test.example.com',
                 'TRUENAS_API_KEY': 'test-key',
-                'SECRET_KEY': 'a' * 32,
+                'SECRET_KEY': TEST_SECRET,
                 'TRUENAS_VERIFY_SSL': value
             }):
-                settings = Settings()
+                settings = Settings(_env_file=None)
                 assert settings.truenas_verify_ssl is False, f"SSL verification should be False for value: {value}"
 
 
