@@ -15,7 +15,7 @@ cryptography>=51.0.1,<52.0.0
 
 # HTTP server and client
 fastapi>=0.167.0,<0.168.0
-uvicorn[standard]>=0.56.0,<0.57.0
+uvicorn[standard]>=0.58.0,<0.59.0
 httpx>=0.29.0,<0.30.0
 
 # Logging and utilities
